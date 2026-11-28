@@ -28,10 +28,38 @@ sp = spotipy.Spotify(auth_manager=auth_manager)
 
 api_lock = threading.Lock()
 
-def ensure_authenticated():
-    """Do the one-time browser login before the polling threads start."""
+def ensure_authenticated(allow_interactive=True):
+    """Validate the cached token, refreshing it if needed.
+
+    In unattended mode (systemd) pass allow_interactive=False so a missing or
+    revoked token gives a clear error instead of trying to open a browser and
+    waiting on the callback port forever.
+    """
     with api_lock:
-        return auth_manager.get_access_token(as_dict=False)
+        token_info = cache_handler.get_cached_token()
+        if token_info is None:
+            if not allow_interactive:
+                raise RuntimeError(
+                    "No cached Spotify token. Run 'python login.py' on the Pi first."
+                )
+            return auth_manager.get_access_token(as_dict=False)
+
+        try:
+            token_info = auth_manager.validate_token(token_info)
+            if token_info is None:
+                raise ValueError("cached token has the wrong scopes")
+            return token_info["access_token"]
+        except Exception as exc:
+            # A revoked refresh token can't recover on its own. Remove the
+            # stale cache so the next interactive login starts clean.
+            if os.path.exists(cache_handler.cache_path):
+                os.remove(cache_handler.cache_path)
+            if not allow_interactive:
+                raise RuntimeError(
+                    f"Cached Spotify token is no longer valid ({exc}). "
+                    "Run 'python login.py' on the Pi again."
+                ) from exc
+            return auth_manager.get_access_token(as_dict=False)
 
 def get_current_track():
     with api_lock:

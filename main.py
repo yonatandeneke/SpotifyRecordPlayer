@@ -1,3 +1,6 @@
+import os
+import sys
+
 import pygame
 import spotify
 import urllib.request
@@ -6,8 +9,14 @@ from PIL import Image
 import threading
 import time
 
+# systemd has neither a browser nor a terminal, so never start an OAuth flow
+# there. Do the login once with `python login.py` on the Pi instead.
+interactive = (
+    os.environ.get("SPOTIFY_HEADLESS", "").lower() not in ("1", "true", "yes")
+    and sys.stdin.isatty()
+)
 try:
-    spotify.ensure_authenticated()
+    spotify.ensure_authenticated(allow_interactive=interactive)
 except Exception as exc:
     raise SystemExit(f"Spotify login failed: {exc}")
 
