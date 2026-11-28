@@ -6,6 +6,11 @@ from PIL import Image
 import threading
 import time
 
+try:
+    spotify.ensure_authenticated()
+except Exception as exc:
+    raise SystemExit(f"Spotify login failed: {exc}")
+
 def pil_to_pygame(pil_image):
     if pil_image.mode != 'RGB':
         pil_image = pil_image.convert('RGB')
@@ -106,6 +111,14 @@ stop_polling = threading.Event()
 
 SPIN_DEG_PER_SEC = 80.0
 
+_reported_errors = {}
+
+def report_error(what, exc):
+    message = f"{type(exc).__name__}: {exc}"
+    if _reported_errors.get(what) != message:
+        _reported_errors[what] = message
+        print(f"[spotify] {what} failed: {message}")
+
 def refresh_vinyl():
     global current_art_url, album_art_surf, vinyl_surface
     with state_lock:
@@ -131,8 +144,8 @@ def polling_worker(playback_interval_s=1.0, art_interval_s=5.0):
                 playing = bool(spotify.isPlaying())
                 with state_lock:
                     is_playing_cached = playing
-            except Exception:
-                pass
+            except Exception as exc:
+                report_error("playback poll", exc)
 
         if now >= next_art:
             did_work = True
@@ -142,8 +155,8 @@ def polling_worker(playback_interval_s=1.0, art_interval_s=5.0):
                 if url:
                     with state_lock:
                         latest_art_url = url
-            except Exception:
-                pass
+            except Exception as exc:
+                report_error("art poll", exc)
 
         if not did_work:
             stop_polling.wait(0.05)
